@@ -36,6 +36,7 @@ data class ImportState(
     val stage: String? = null,
     val uploadProgress: Float = 0f,
     val error: String? = null,
+    val sourceLanguage: String = "ja",
 )
 
 /** La subida vive en WorkManager: el ViewModel solo la encola y observa su WorkInfo. */
@@ -44,7 +45,7 @@ class ImportViewModel @Inject constructor(
     private val scheduler: WorkScheduler,
     private val store: LocalStore,
 ) : ViewModel() {
-    private val _state = MutableStateFlow(ImportState())
+    private val _state = MutableStateFlow(ImportState(sourceLanguage = store.sourceLanguage))
     val state = _state.asStateFlow()
     private val _projectCreated = Channel<String>(Channel.BUFFERED)
     val projectCreated = _projectCreated.receiveAsFlow()
@@ -54,11 +55,16 @@ class ImportViewModel @Inject constructor(
     init { store.activeUploadId?.let { observe(UUID.fromString(it), restored = true) } }   // reengancha a una subida en curso
 
     fun onPicked(uris: List<Uri>) = _state.update { it.copy(uris = (it.uris + uris).distinct(), error = null) }
-    fun clear() = _state.update { ImportState() }
+    fun clear() = _state.update { ImportState(sourceLanguage = it.sourceLanguage) }
+
+    fun setSourceLanguage(code: String) {
+        store.sourceLanguage = code
+        _state.update { it.copy(sourceLanguage = code) }
+    }
 
     fun upload() {
         val uris = _state.value.uris.ifEmpty { return }
-        val id = scheduler.enqueueUpload(uris)
+        val id = scheduler.enqueueUpload(uris, _state.value.sourceLanguage)
         store.activeUploadId = id.toString()
         observe(id)
     }
@@ -93,7 +99,7 @@ class ImportViewModel @Inject constructor(
                     WorkInfo.State.SUCCEEDED -> {
                         store.activeUploadId = null
                         val pid = info.outputData.getString("project_id")
-                        _state.value = ImportState()
+                        _state.value = ImportState(sourceLanguage = _state.value.sourceLanguage)
                         pid?.let { _projectCreated.send(it) }
                     }
                     WorkInfo.State.FAILED -> {
@@ -110,7 +116,13 @@ class ImportViewModel @Inject constructor(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** Idioma en que está escrito el texto de los globos (para el OCR y para saber qué doblaje no hay que traducir). */
+private val SOURCE_LANGUAGES = listOf(
+    "ja" to "Japonés (manga)", "ko" to "Coreano (manhwa)", "zh" to "Chino (manhua)",
+    "es" to "Español", "en" to "Inglés", "fr" to "Francés", "it" to "Italiano", "pt" to "Portugués", "de" to "Alemán",
+)
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ImportScreen(onProjectCreated: (String) -> Unit, onBack: () -> Unit, vm: ImportViewModel = hiltViewModel()) {
     val state by vm.state.collectAsStateWithLifecycle()
@@ -129,6 +141,13 @@ fun ImportScreen(onProjectCreated: (String) -> Unit, onBack: () -> Unit, vm: Imp
             OutlinedButton(onClick = { picker.launch(mimes) }, Modifier.fillMaxWidth(), enabled = state.stage == null) {
                 Icon(Icons.Default.UploadFile, null); Spacer(Modifier.width(8.dp))
                 Text("Elegir CBZ, PDF o imágenes")
+            }
+            Text("Idioma del texto del manga", style = MaterialTheme.typography.labelLarge)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SOURCE_LANGUAGES.forEach { (code, label) ->
+                    FilterChip(state.sourceLanguage == code, { vm.setSourceLanguage(code) }, { Text(label) },
+                        enabled = state.stage == null)
+                }
             }
             if (state.uris.isEmpty()) {
                 Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) {

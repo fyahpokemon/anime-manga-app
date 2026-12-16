@@ -34,6 +34,38 @@ jobs:
           path: manga-to-anime.apk
           if-no-files-found: error
 
+  e2e:
+    name: Servidor completo (Docker, extremo a extremo)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v7
+      - name: Arrancar el servidor como en un PC (docker compose)
+        run: |
+          sed "s/^JWT_SECRET=.*/JWT_SECRET=ci-$(openssl rand -hex 16)/" .env.example > .env
+          docker compose up -d --build
+          for i in $(seq 1 90); do curl -fs http://localhost:8000/v1/health && break; sleep 2; done
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - name: Dependencias de la prueba
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+          pip install opencv-python-headless numpy
+      - name: Flujo completo por la API (OCR real, voces Piper, 3 idiomas, música)
+        run: python scripts/e2e.py http://localhost:8000 "$RUNNER_TEMP/e2e-episode.mp4"
+      - name: Registros del servidor
+        if: always()
+        run: docker compose logs --tail=150 api worker
+      - name: Subir episodio de prueba
+        if: success()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-episode
+          path: ${{ runner.temp }}/e2e-episode.mp4
+
   release:
     name: Publicar APK
     needs: [android, backend]

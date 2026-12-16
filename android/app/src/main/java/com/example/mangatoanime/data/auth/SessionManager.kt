@@ -2,6 +2,7 @@ package com.example.mangatoanime.data.auth
 
 import com.example.mangatoanime.data.LibraryRepository
 import com.example.mangatoanime.data.LocalStore
+import com.example.mangatoanime.data.ServerConfig
 import com.example.mangatoanime.di.AppScope
 import com.example.mangatoanime.download.EpisodeDownloads
 import com.example.mangatoanime.work.WorkScheduler
@@ -29,6 +30,7 @@ class SessionManager @Inject constructor(
     private val downloads: EpisodeDownloads,
     private val scheduler: WorkScheduler,
     private val local: LocalStore,
+    private val server: ServerConfig,
     @AppScope private val scope: CoroutineScope,
 ) {
     val user: StateFlow<UserInfo?> = store.user
@@ -48,8 +50,21 @@ class SessionManager @Inject constructor(
 
     fun noticeShown() { _notice.value = null }
 
-    /** Crea la cuenta de invitado si aún no hay sesión (se llama al arrancar la app). */
-    suspend fun ensureSession() = withContext(Dispatchers.IO) { tokens.accessTokenBlocking() }
+    /** Crea la cuenta de invitado si aún no hay sesión. null si el servidor no responde. */
+    suspend fun ensureSession(): String? = withContext(Dispatchers.IO) { tokens.accessTokenBlocking() }
+
+    /**
+     * Cambia de servidor. Las cuentas son de cada servidor: se cierra la sesión local, se borra lo descargado
+     * del anterior y se crea una sesión de invitado en el nuevo.
+     */
+    suspend fun switchServer(url: String) {
+        if (url == server.url.value && store.access != null) return
+        store.clear()
+        wipeLocal()
+        server.set(url)
+        ensureSession()
+        afterAccountChange()
+    }
 
     suspend fun register(email: String, password: String) {
         authCall { auth -> api.register(auth, Credentials(email.trim(), password)) }

@@ -55,6 +55,14 @@ def _ip(request: Request) -> str:
     return request.client.host if request.client else ""
 
 
+@app.get("/v1/health")
+def health():
+    """Comprobación de conexión desde la app (sin autenticación)."""
+    return {"ok": True, "service": "manga-to-anime", "version": "0.6",
+            "tts": settings.tts_provider, "ocr": settings.ocr_engine,
+            "languages": list(languages.LANGUAGES)}
+
+
 # ───────────────────────── Autenticación ─────────────────────────
 @app.post("/v1/auth/guest", response_model=TokenResponse)
 def auth_guest(request: Request):
@@ -124,7 +132,9 @@ def list_projects(user: dict = Depends(current_user)):
 @app.post("/v1/projects", response_model=CreateProjectResponse)
 def create_project(req: CreateProjectRequest, user: dict = Depends(current_user)):
     pid = uuid.uuid4().hex
-    state.create(pid, req.page_count, owner=user["id"], title=req.title)
+    src = req.source_language.strip().lower()[:2]
+    state.create(pid, req.page_count, owner=user["id"], title=req.title,
+                 source_lang=src if src in languages.LANGUAGES else "")
     users.add_project(user["id"], pid)
     if req.fcm_token:                                # clientes antiguos que aún lo envían aquí
         users.add_fcm_token(user["id"], req.fcm_token)

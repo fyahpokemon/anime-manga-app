@@ -59,10 +59,10 @@ class AuthTokens @Inject constructor(
 }
 
 /** Añade el Bearer solo a peticiones a nuestra API (nunca a URLs prefirmadas de S3/R2). */
-class AuthInterceptor(private val tokens: AuthTokens, private val apiHost: String) : Interceptor {
+class AuthInterceptor(private val tokens: AuthTokens, private val apiHost: () -> String) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
         val req = chain.request()
-        if (req.url.host != apiHost || req.url.encodedPath.startsWith("/v1/uploads/") ||
+        if (req.url.host != apiHost() || req.url.encodedPath.startsWith("/v1/uploads/") ||
             req.url.encodedPath.startsWith("/v1/files/")
         ) return chain.proceed(req)
         val token = tokens.accessTokenBlocking() ?: return chain.proceed(req)

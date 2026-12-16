@@ -74,7 +74,9 @@ class LocalStorage(_Base):
     def _signed(self, route: str, method: str, key: str) -> str:
         from .security import sign_url
         exp, sig = sign_url(method, key, settings.presign_ttl)
-        return f"{settings.public_url}/v1/{route}/{quote(key)}?exp={exp}&sig={sig}"
+        # Sin PUBLIC_URL la URL es relativa: la app la completa con la dirección del servidor que tenga configurada,
+        # así funciona igual desde el emulador (10.0.2.2), por la wifi de casa (192.168.x.x) o con un dominio.
+        return f"{settings.public_url.rstrip('/')}/v1/{route}/{quote(key)}?exp={exp}&sig={sig}"
 
     def presign_put(self, key: str) -> str:
         return self._signed("uploads", "PUT", key)

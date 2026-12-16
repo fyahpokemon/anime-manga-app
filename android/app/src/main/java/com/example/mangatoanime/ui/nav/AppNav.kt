@@ -18,6 +18,7 @@ import com.example.mangatoanime.ui.importer.ImportScreen
 import com.example.mangatoanime.ui.library.LibraryScreen
 import com.example.mangatoanime.ui.player.PlayerScreen
 import com.example.mangatoanime.ui.progress.ProgressScreen
+import com.example.mangatoanime.ui.server.ServerScreen
 import com.example.mangatoanime.ui.voices.VoicesScreen
 
 data class DeepLink(val projectId: String, val destination: String)   // destination: voices | progress
@@ -63,10 +64,14 @@ fun AppNav(deepLink: DeepLink?, onDeepLinkConsumed: () -> Unit) {
                 onNew = { nav.navigate("import") },
                 onOpen = { nav.navigate(routeFor(it)) },
                 onAccount = { nav.navigate("account") },
+                onServer = { nav.navigate("server") },
             )
         }
         composable("account") {
-            AccountScreen(onBack = { nav.popBackStack() })
+            AccountScreen(onBack = { nav.popBackStack() }, onServer = { nav.navigate("server") })
+        }
+        composable("server") {
+            ServerScreen(onBack = { nav.popBackStack() })
         }
         composable("import") {
             ImportScreen(onProjectCreated = { nav.openProject("voices/$it") }, onBack = { nav.popBackStack() })

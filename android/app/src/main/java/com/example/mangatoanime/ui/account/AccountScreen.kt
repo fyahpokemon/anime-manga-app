@@ -8,6 +8,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.*
@@ -23,6 +24,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import com.example.mangatoanime.data.ServerConfig
 import com.example.mangatoanime.data.auth.SessionManager
 import com.example.mangatoanime.data.userMessage
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -42,8 +44,12 @@ data class AccountForm(
 )
 
 @HiltViewModel
-class AccountViewModel @Inject constructor(private val session: SessionManager) : ViewModel() {
+class AccountViewModel @Inject constructor(
+    private val session: SessionManager,
+    server: ServerConfig,
+) : ViewModel() {
     val user = session.user
+    val serverUrl = server.url
     private val _form = MutableStateFlow(AccountForm())
     val form = _form.asStateFlow()
 
@@ -84,7 +90,7 @@ class AccountViewModel @Inject constructor(private val session: SessionManager) 
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AccountScreen(onBack: () -> Unit, vm: AccountViewModel = hiltViewModel()) {
+fun AccountScreen(onBack: () -> Unit, onServer: () -> Unit, vm: AccountViewModel = hiltViewModel()) {
     val user by vm.user.collectAsStateWithLifecycle()
     val form by vm.form.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
@@ -103,6 +109,13 @@ fun AccountScreen(onBack: () -> Unit, vm: AccountViewModel = hiltViewModel()) {
             Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).imePadding().padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            ListItem(
+                headlineContent = { Text("Servidor") },
+                supportingContent = { Text(vm.serverUrl.collectAsStateWithLifecycle().value.removeSuffix("/")) },
+                leadingContent = { Icon(Icons.Default.Dns, null) },
+                trailingContent = { TextButton(onServer) { Text("Cambiar") } },
+            )
+            HorizontalDivider()
             val u = user
             if (u != null && !u.guest) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

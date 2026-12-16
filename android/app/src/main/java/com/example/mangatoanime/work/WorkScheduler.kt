@@ -21,13 +21,14 @@ class WorkScheduler @Inject constructor(@ApplicationContext private val ctx: Con
      * Las URIs pueden ser cientos (no caben en Data, máx. 10 KB): se guardan en un fichero del job.
      * Se toma permiso persistente para que el Worker pueda leerlas aunque el proceso muera.
      */
-    fun enqueueUpload(uris: List<Uri>): UUID {
+    fun enqueueUpload(uris: List<Uri>, sourceLanguage: String): UUID {
         val jobId = UUID.randomUUID()
         val dir = File(ctx.filesDir, "jobs/$jobId").apply { mkdirs() }
         uris.forEach {
             runCatching { ctx.contentResolver.takePersistableUriPermission(it, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
         }
         File(dir, "uris.txt").writeText(uris.joinToString("\n"))
+        File(dir, "source_lang.txt").writeText(sourceLanguage)
 
         val req = OneTimeWorkRequestBuilder<UploadWorker>()
             .setInputData(workDataOf("job_id" to jobId.toString()))

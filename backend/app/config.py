@@ -11,7 +11,7 @@ class Settings(BaseSettings):
     access_ttl: int = 15 * 60                       # 15 min
     refresh_ttl: int = 90 * 86400                   # 90 días (rotatorio)
     project_ttl: int = 30 * 86400                   # retención del estado de cada episodio
-    public_url: str = "http://localhost:8000"      # URL alcanzable desde el móvil
+    public_url: str = ""                           # vacío = URLs relativas (la app usa la dirección que tenga configurada)
 
     # Almacenamiento: "local" (dev) o "s3" (S3 / Cloudflare R2 / MinIO)
     storage_backend: str = "local"
@@ -23,11 +23,13 @@ class Settings(BaseSettings):
 
     # Pipeline
     reading_direction: str = "rtl"                 # rtl (manga) | ltr (manhwa/webtoon)
-    source_lang: str = "ja"                        # idioma del manga original
-    ocr_engine: str = "manga_ocr"                  # manga_ocr | easyocr
+    source_lang: str = "ja"                        # idioma del texto del manga si la app no lo indica
+    ocr_engine: str = "auto"                       # auto | tesseract | manga_ocr | easyocr
     easyocr_langs: str = "ko,en"
     inpaint_engine: str = "opencv"                 # opencv | lama
-    tts_provider: str = "silent"                   # silent | xtts | elevenlabs
+    tts_provider: str = "silent"                   # silent | piper | espeak | elevenlabs | xtts
+    piper_dir: str = "./data/piper"                # modelos de voz de Piper (se descargan solos)
+    piper_voices: str = ""                         # JSON opcional {"es": {"female": "es_ES-..."}}
     elevenlabs_api_key: str = ""
     elevenlabs_voices: str = "{}"                  # JSON {"female_calm": "voice_id", "male": "voice_id"}
     anthropic_api_key: str = ""

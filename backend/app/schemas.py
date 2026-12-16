@@ -26,6 +26,7 @@ class CreateProjectRequest(BaseModel):
     page_count: int = Field(ge=1, le=400)
     content_type: str = "image/jpeg"
     title: str = Field(default="", max_length=120)
+    source_language: str = ""           # idioma del texto del manga (ISO 639-1); vacío = el del servidor
     fcm_token: str | None = None        # compatibilidad: ahora el token se registra por usuario (/v1/devices)
 
 

@@ -21,6 +21,7 @@ class LibraryRepository @Inject constructor(
     @ApplicationContext private val ctx: Context,
     private val dao: ProjectDao,
     private val api: MangaApi,
+    private val server: ServerConfig,
 ) {
     val projects: Flow<List<ProjectEntity>> = dao.observeAll()
 
@@ -47,15 +48,16 @@ class LibraryRepository @Inject constructor(
     /**
      * Sincroniza con la cuenta: añade los episodios creados en otros dispositivos, actualiza estados y
      * quita los que ya no existen. Sin red no toca nada (se sigue viendo la última copia).
+     * Devuelve false si no se pudo contactar con el servidor.
      */
-    suspend fun refresh() {
+    suspend fun refresh(): Boolean {
         val remote = try {
             api.listProjects()
         } catch (e: HttpException) {
-            return
+            return true                          // el servidor respondió (con error): hay conexión
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
-            return
+            return false
         }
         val ids = remote.map { it.id }.toSet()
         remote.forEach { s ->
@@ -65,7 +67,7 @@ class LibraryRepository @Inject constructor(
                     id = s.id,
                     title = local?.title?.takeIf { it.isNotBlank() } ?: s.title,
                     thumbPath = local?.thumbPath,
-                    thumbUrl = s.thumbUrl,
+                    thumbUrl = server.resolveOrNull(s.thumbUrl),
                     // Mientras se sube, el estado local (progreso de subida) es más preciso que el del servidor
                     phase = if (local?.phase == Phase.UPLOADING && s.phase == Phase.UPLOADING) local.phase else s.phase,
                     progress = if (local?.phase == Phase.UPLOADING) local.progress else s.progress,
@@ -78,6 +80,7 @@ class LibraryRepository @Inject constructor(
             gone.thumbPath?.let { File(it).delete() }
             dao.delete(gone.id)
         }
+        return true
     }
 
     /** Borra en el servidor (si sigue existiendo) y en local. */

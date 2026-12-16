@@ -1,7 +1,8 @@
 package com.example.mangatoanime.di
 
-import com.example.mangatoanime.BuildConfig
 import com.example.mangatoanime.data.MangaApi
+import com.example.mangatoanime.data.RewriteInterceptor
+import com.example.mangatoanime.data.ServerConfig
 import com.example.mangatoanime.data.auth.AuthApi
 import com.example.mangatoanime.data.auth.AuthInterceptor
 import com.example.mangatoanime.data.auth.AuthTokens
@@ -11,7 +12,6 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import kotlinx.serialization.json.Json
-import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import retrofit2.Retrofit
@@ -28,7 +28,9 @@ object NetworkModule {
 
     /** Cliente sin autenticación: endpoints de sesión. Comparte pool de conexiones con el principal. */
     @Provides @Singleton @Named("bare")
-    fun bareClient(): OkHttpClient = OkHttpClient.Builder()
+    fun bareClient(server: ServerConfig): OkHttpClient = OkHttpClient.Builder()
+        .addInterceptor(RewriteInterceptor(server))        // primero: el resto ya ve la dirección real
+        .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .build()
 
@@ -36,8 +38,8 @@ object NetworkModule {
     fun authApi(@Named("bare") client: OkHttpClient, json: Json): AuthApi = retrofit(client, json).create(AuthApi::class.java)
 
     @Provides @Singleton
-    fun client(@Named("bare") bare: OkHttpClient, tokens: AuthTokens): OkHttpClient = bare.newBuilder()
-        .addInterceptor(AuthInterceptor(tokens, BuildConfig.API_BASE_URL.toHttpUrl().host))
+    fun client(@Named("bare") bare: OkHttpClient, tokens: AuthTokens, server: ServerConfig): OkHttpClient = bare.newBuilder()
+        .addInterceptor(AuthInterceptor(tokens) { server.base.host })
         .authenticator(TokenAuthenticator(tokens))
         .pingInterval(20, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
@@ -47,10 +49,8 @@ object NetworkModule {
     @Provides @Singleton
     fun api(client: OkHttpClient, json: Json): MangaApi = retrofit(client, json).create(MangaApi::class.java)
 
-    @Provides @Named("wsBaseUrl") fun ws(): String = BuildConfig.WS_BASE_URL
-
     private fun retrofit(client: OkHttpClient, json: Json) = Retrofit.Builder()
-        .baseUrl(BuildConfig.API_BASE_URL).client(client)
+        .baseUrl(ServerConfig.PLACEHOLDER).client(client)
         .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
         .build()
 }

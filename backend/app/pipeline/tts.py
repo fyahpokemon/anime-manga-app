@@ -1,10 +1,19 @@
-"""TTS intercambiable: silent (dev), XTTS v2 local (clonación) o ElevenLabs (API).
+"""TTS intercambiable.
 
-OJO licencias: XTTS v2 usa la licencia CPML (no comercial). Para producto comercial usa
-ElevenLabs/Azure o un modelo con licencia permisiva.
+- piper      : voces neuronales locales en CPU (español, inglés, francés, alemán, italiano, portugués, chino).
+               Japonés y coreano, que Piper no tiene, usan espeak-ng (más robótico). Para un PC sin GPU.
+- elevenlabs : API, la mejor calidad en todos los idiomas.
+- xtts       : clonación local con GPU (licencia CPML, no comercial).
+- silent     : silencio con la duración del texto (tests y CI).
+
+OJO licencias: cada voz de Piper tiene la suya (ver su MODEL_CARD); revísalas antes de un uso comercial.
 """
 import functools
 import json
+import logging
+import subprocess
+import tempfile
+import wave
 from pathlib import Path
 
 import numpy as np
@@ -14,6 +23,7 @@ from ..config import settings
 from .util import run_ffmpeg
 
 SR = 24000
+log = logging.getLogger(__name__)
 
 
 class SilentTTS:
@@ -60,9 +70,119 @@ class ElevenLabsTTS:
         return out
 
 
+def _to_sr(src: Path, out: Path) -> Path:
+    from .util import run_ffmpeg as ff
+    ff(["ffmpeg", "-y", "-loglevel", "error", "-i", src, "-ac", "1", "-ar", SR, out])
+    return out
+
+
+class EspeakTTS:
+    """espeak-ng: sin descargas, todos los idiomas, sonido sintético. Respaldo de Piper."""
+    VOICES = {"zh": "cmn"}
+
+    def synth(self, text, voice, language, out: Path) -> Path:
+        variant = {"female": "+f3", "male": "+m3"}.get(voice.get("gender"), "")
+        speed = {"energetic": 185, "deep": 150, "soft": 155}.get(voice.get("tone"), 165)
+        with tempfile.NamedTemporaryFile(suffix=".wav") as tmp:
+            subprocess.run(["espeak-ng", "-v", self.VOICES.get(language, language) + variant, "-s", str(speed),
+                            "-w", tmp.name, text], check=True, capture_output=True)
+            return _to_sr(Path(tmp.name), out)
+
+
+def _piper():
+    """El paquete se llama piper_tts desde la 1.9 ('piper' queda como alias que desaparecerá en la 2.0)."""
+    try:
+        import piper_tts as mod
+        from piper_tts import download_voices
+    except ImportError:
+        import piper as mod
+        from piper import download_voices
+    return mod, download_voices
+
+
+class PiperTTS:
+    """Piper: voz por idioma y género. Los modelos (~60 MB) se descargan la primera vez a PIPER_DIR."""
+    # Candidatas por (idioma, género); se usa la primera que se pueda descargar. PIPER_VOICES las sobrescribe.
+    VOICES = {
+        "es": {"female": ["es_MX-claude-high", "es_ES-sharvard-medium"], "male": ["es_ES-davefx-medium", "es_MX-ald-medium"]},
+        "en": {"female": ["en_US-lessac-medium", "en_US-amy-medium"], "male": ["en_US-ryan-medium", "en_GB-alan-medium"]},
+        "fr": {"female": ["fr_FR-siwis-medium"], "male": ["fr_FR-tom-medium", "fr_FR-gilles-low"]},
+        "de": {"female": ["de_DE-kerstin-low", "de_DE-eva_k-x_low"], "male": ["de_DE-thorsten-medium"]},
+        "it": {"female": ["it_IT-paola-medium"], "male": ["it_IT-riccardo-x_low"]},
+        "pt": {"female": ["pt_BR-faber-medium"], "male": ["pt_BR-faber-medium"]},
+        "zh": {"female": ["zh_CN-huayan-medium"], "male": ["zh_CN-huayan-medium"]},
+    }
+    LENGTH = {"energetic": 0.9, "calm": 1.0, "deep": 1.08, "soft": 1.05}
+
+    def __init__(self):
+        self.mod, self.downloader = _piper()
+        self.dir = Path(settings.piper_dir)
+        self.dir.mkdir(parents=True, exist_ok=True)
+        self.voices = {k: dict(v) for k, v in self.VOICES.items()}
+        if settings.piper_voices:
+            for lang, by_gender in json.loads(settings.piper_voices).items():
+                self.voices.setdefault(lang, {}).update({g: [v] if isinstance(v, str) else v for g, v in by_gender.items()})
+        self.loaded: dict[str, object] = {}
+        self.failed: set[str] = set()
+        self.fallback = EspeakTTS()
+
+    def _load(self, name: str):
+        if name in self.loaded:
+            return self.loaded[name]
+        if name in self.failed:
+            return None
+        try:
+            model = self.dir / f"{name}.onnx"
+            if not model.exists():
+                name_now = self.downloader.download_voice(name, self.dir)
+                model = self.dir / f"{name_now}.onnx"
+            self.loaded[name] = self.mod.PiperVoice.load(model)
+            return self.loaded[name]
+        except Exception as e:  # noqa: BLE001  (voz inexistente, sin red...): se prueba la siguiente
+            log.warning("Voz Piper %s no disponible: %s", name, e)
+            self.failed.add(name)
+            return None
+
+    def _voice_for(self, language: str, gender: str):
+        by_gender = self.voices.get(language, {})
+        order = [gender, "female", "male"] if gender in ("female", "male") else ["female", "male"]
+        for g in order:
+            for name in by_gender.get(g, []):
+                v = self._load(name)
+                if v is not None:
+                    return v
+        return None
+
+    def synth(self, text, voice, language, out: Path) -> Path:
+        pv = self._voice_for(language, voice.get("gender", "neutral"))
+        if pv is None:
+            return self.fallback.synth(text, voice, language, out)
+        cfg = self.mod.SynthesisConfig(length_scale=self.LENGTH.get(voice.get("tone"), 1.0))
+        with tempfile.NamedTemporaryFile(suffix=".wav") as tmp:
+            with wave.open(tmp.name, "wb") as wf:
+                pv.synthesize_wav(text, wf, syn_config=cfg)
+            return _to_sr(Path(tmp.name), out)
+
+
+def _make_tts():
+    provider = settings.tts_provider
+    try:
+        if provider == "piper":
+            return PiperTTS()
+        if provider == "espeak":
+            return EspeakTTS()
+        if provider == "xtts":
+            return XttsTTS()
+        if provider == "elevenlabs":
+            return ElevenLabsTTS()
+    except ImportError as e:
+        log.error("TTS '%s' no disponible (%s): se usa silencio", provider, e)
+    return SilentTTS()
+
+
 @functools.lru_cache(maxsize=1)
 def get_tts():
-    return {"xtts": XttsTTS, "elevenlabs": ElevenLabsTTS}.get(settings.tts_provider, SilentTTS)()
+    return _make_tts()
 
 
 def _apply_pitch(path: Path, pitch: float) -> None:

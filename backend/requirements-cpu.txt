@@ -1,0 +1,3 @@
+# IA en CPU para un PC sin GPU (los incluye la imagen Docker)
+pytesseract>=0.3.10       # OCR (usa el programa tesseract-ocr del sistema)
+piper-tts>=1.3            # voces neuronales locales

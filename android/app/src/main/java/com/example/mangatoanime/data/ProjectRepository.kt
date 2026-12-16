@@ -14,7 +14,6 @@ import okhttp3.RequestBody.Companion.asRequestBody
 import retrofit2.HttpException
 import java.io.File
 import javax.inject.Inject
-import javax.inject.Named
 import javax.inject.Singleton
 
 class UploadHttpException(val code: Int) : Exception("Upload HTTP $code")
@@ -24,12 +23,13 @@ class ProjectRepository @Inject constructor(
     private val api: MangaApi,
     private val client: OkHttpClient,
     private val json: Json,
-    @Named("wsBaseUrl") private val wsBase: String,
+    private val server: ServerConfig,
 ) {
-    suspend fun createProject(pageCount: Int, title: String, fcmToken: String?) =
-        api.createProject(CreateProjectRequest(pageCount = pageCount, title = title.take(120), fcmToken = fcmToken))
+    suspend fun createProject(pageCount: Int, title: String, sourceLanguage: String, fcmToken: String?) =
+        api.createProject(CreateProjectRequest(pageCount, title = title.take(120), sourceLanguage = sourceLanguage, fcmToken = fcmToken))
+            .let { it.copy(uploadUrls = it.uploadUrls.map(server::resolve)) }
 
-    suspend fun refreshUploadUrls(id: String) = api.refreshUploadUrls(id).uploadUrls
+    suspend fun refreshUploadUrls(id: String) = api.refreshUploadUrls(id).uploadUrls.map(server::resolve)
 
     /** PUT a una URL prefirmada. Lanza UploadHttpException si el servidor responde != 2xx. */
     suspend fun uploadPage(url: String, file: File) = withContext(Dispatchers.IO) {
@@ -40,7 +40,9 @@ class ProjectRepository @Inject constructor(
     suspend fun registerDevice(token: String, projectId: String?) =
         api.registerDevice(DeviceRequest(token, projectId))
 
-    suspend fun status(id: String) = api.status(id)
+    suspend fun status(id: String) = api.status(id).resolved()
+
+    private fun ProgressEvent.resolved() = copy(previewUrl = server.resolveOrNull(previewUrl))
     suspend fun script(id: String) = api.script(id)
     suspend fun retry(id: String) = api.retry(id)
 
@@ -56,7 +58,7 @@ class ProjectRepository @Inject constructor(
         api.start(id, StartRequest(languages, music, level, characters.associate { it.id to it.voice }))
     }
 
-    suspend fun resultUrl(id: String) = api.result(id).url
+    suspend fun resultUrl(id: String) = server.resolve(api.result(id).url)
 
     /** WebSocket primero; si falla o se corta antes de terminar, cae a polling cada 3 s. */
     fun observe(id: String): Flow<ProgressEvent> = flow {
@@ -71,10 +73,10 @@ class ProjectRepository @Inject constructor(
 
     private fun socket(id: String): Flow<ProgressEvent> = callbackFlow {
         val ws = client.newWebSocket(
-            Request.Builder().url("$wsBase/v1/projects/$id/events").build(),
+            Request.Builder().url(server.resolve("v1/projects/$id/events")).build(),   // OkHttp pasa a ws:// solo
             object : WebSocketListener() {
                 override fun onMessage(webSocket: WebSocket, text: String) {
-                    runCatching { json.decodeFromString<ProgressEvent>(text) }.onSuccess { trySend(it) }
+                    runCatching { json.decodeFromString<ProgressEvent>(text) }.onSuccess { trySend(it.resolved()) }
                 }
                 override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { close(t) }
                 override fun onClosed(webSocket: WebSocket, code: Int, reason: String) { close() }
@@ -86,7 +88,7 @@ class ProjectRepository @Inject constructor(
     private fun polling(id: String): Flow<ProgressEvent> = flow {
         while (true) {
             try {
-                val e = api.status(id)
+                val e = status(id)
                 emit(e)
                 if (e.isTerminal) break
             } catch (e: HttpException) {

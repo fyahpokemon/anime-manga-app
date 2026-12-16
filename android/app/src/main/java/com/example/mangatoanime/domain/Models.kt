@@ -8,6 +8,7 @@ data class CreateProjectRequest(
     @SerialName("page_count") val pageCount: Int,
     @SerialName("content_type") val contentType: String = "image/jpeg",
     val title: String = "",
+    @SerialName("source_language") val sourceLanguage: String = "",
     @SerialName("fcm_token") val fcmToken: String? = null,
 )
 

@@ -8,6 +8,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.DownloadDone
@@ -29,6 +30,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import coil.compose.AsyncImage
 import com.example.mangatoanime.data.LibraryRepository
+import com.example.mangatoanime.data.ServerConfig
 import com.example.mangatoanime.data.auth.SessionManager
 import com.example.mangatoanime.data.db.ProjectEntity
 import com.example.mangatoanime.data.userMessage
@@ -50,7 +52,12 @@ class LibraryViewModel @Inject constructor(
     private val library: LibraryRepository,
     private val downloads: EpisodeDownloads,
     private val session: SessionManager,
+    private val server: ServerConfig,
 ) : ViewModel() {
+    val serverUrl = server.url
+    private val _offline = MutableStateFlow(false)
+    /** true si el servidor no responde: se muestra un aviso con acceso a la configuración. */
+    val offline = _offline.asStateFlow()
     val projects = library.projects.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     val downloadStates = downloads.states()
     val user = session.user
@@ -66,8 +73,8 @@ class LibraryViewModel @Inject constructor(
         viewModelScope.launch {
             _refreshing.value = true
             try {
-                session.ensureSession()
-                library.refresh()
+                val token = session.ensureSession()
+                _offline.value = token == null || !library.refresh()
             } finally {
                 _refreshing.value = false
             }
@@ -119,8 +126,11 @@ fun LibraryScreen(
     onNew: () -> Unit,
     onOpen: (ProjectEntity) -> Unit,
     onAccount: () -> Unit,
+    onServer: () -> Unit,
     vm: LibraryViewModel = hiltViewModel(),
 ) {
+    val offline by vm.offline.collectAsStateWithLifecycle()
+    val serverUrl by vm.serverUrl.collectAsStateWithLifecycle()
     val projects by vm.projects.collectAsStateWithLifecycle()
     val dls by vm.downloadStates.collectAsStateWithLifecycle()
     val user by vm.user.collectAsStateWithLifecycle()
@@ -156,6 +166,10 @@ fun LibraryScreen(
     ) { pad ->
         PullToRefreshBox(isRefreshing = refreshing, onRefresh = vm::refresh, modifier = Modifier.padding(pad).fillMaxSize()) {
             val list = projects
+            if (offline && list.isNullOrEmpty()) {
+                ServerBanner(serverUrl, onRetry = vm::refresh, onConfigure = onServer)
+                return@PullToRefreshBox
+            }
             when {
                 list == null -> Unit
                 list.isEmpty() -> EmptyState(onNew)
@@ -163,6 +177,18 @@ fun LibraryScreen(
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
+                    if (offline) item(key = "offline") {
+                        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+                            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.CloudOff, null, tint = MaterialTheme.colorScheme.onErrorContainer)
+                                Spacer(Modifier.width(12.dp))
+                                Text("Sin conexión con el servidor. Puedes ver lo descargado.",
+                                    Modifier.weight(1f), color = MaterialTheme.colorScheme.onErrorContainer,
+                                    style = MaterialTheme.typography.bodySmall)
+                                TextButton(onServer) { Text("Configurar") }
+                            }
+                        }
+                    }
                     items(list, key = { it.id }) { p ->
                         ProjectCard(
                             p, dls[p.id],
@@ -199,6 +225,25 @@ fun LibraryScreen(
             confirmButton = { TextButton({ vm.removeDownload(p); toUndownload = null }) { Text("Quitar") } },
             dismissButton = { TextButton({ toUndownload = null }) { Text("Cancelar") } },
         )
+    }
+}
+
+@Composable
+private fun ServerBanner(url: String, onRetry: () -> Unit, onConfigure: () -> Unit) {
+    Column(Modifier.fillMaxSize().padding(24.dp), Arrangement.Center, Alignment.CenterHorizontally) {
+        Icon(Icons.Default.CloudOff, null, Modifier.size(56.dp), tint = MaterialTheme.colorScheme.error)
+        Spacer(Modifier.height(16.dp))
+        Text("No se puede conectar con el servidor", style = MaterialTheme.typography.titleMedium)
+        Spacer(Modifier.height(4.dp))
+        Text(url.removeSuffix("/"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(8.dp))
+        Text("Arranca el servidor en tu ordenador e indica su dirección. Los episodios descargados se pueden ver igualmente.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(16.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onRetry) { Text("Reintentar") }
+            Button(onConfigure) { Text("Configurar servidor") }
+        }
     }
 }
 

@@ -45,7 +45,8 @@ def _analyze(pid: str) -> None:
     from .pipeline import bubbles, llm, ocr, segment
 
     rtl = settings.reading_direction == "rtl"
-    reader = ocr.get_ocr()
+    source_lang = (state.get(pid) or {}).get("source_lang") or settings.source_lang
+    reader = ocr.get_ocr(source_lang)
     panels, flat, counter = [], [], 0
 
     with tempfile.TemporaryDirectory() as td:
@@ -76,7 +77,7 @@ def _analyze(pid: str) -> None:
                 panels.append({"id": f"p{pi}_{k}", "page": pi, "bbox": list(box), "dialogues": dialogues})
 
     characters = llm.assign_speakers(flat)
-    storage.put_json(script_key(pid), {"source_lang": settings.source_lang,
+    storage.put_json(script_key(pid), {"source_lang": source_lang,
                                        "characters": characters, "panels": panels})
     state.update(pid, phase="awaiting_review")
     state.publish(pid, "review", 0)

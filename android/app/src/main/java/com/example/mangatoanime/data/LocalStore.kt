@@ -24,6 +24,11 @@ class LocalStore @Inject constructor(@ApplicationContext ctx: Context) {
         get() = p.getString("sub_lang", null)
         set(v) = p.edit().putString("sub_lang", v).apply()
 
+    /** Último idioma del texto del manga elegido al importar. */
+    var sourceLanguage: String
+        get() = p.getString("source_lang", null) ?: "ja"
+        set(v) = p.edit().putString("source_lang", v).apply()
+
     var activeUploadId: String?
         get() = p.getString("upload", null)
         set(v) = p.edit().putString("upload", v).apply()

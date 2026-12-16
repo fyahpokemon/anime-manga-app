@@ -99,7 +99,8 @@ class UploadWorker @AssistedInject constructor(
             }
 
             if (m.projectId == null) {                    // 2) crear proyecto (una sola vez)
-                val p = repo.createProject(m.pages.size, m.title, fcmToken())
+                val lang = File(dir, "source_lang.txt").takeIf { it.exists() }?.readText()?.trim().orEmpty()
+                val p = repo.createProject(m.pages.size, m.title, lang, fcmToken())
                 m = m.copy(projectId = p.projectId, uploadUrls = p.uploadUrls).also { it.save(mf) }
             }
             pid = m.projectId!!

@@ -17,10 +17,10 @@ def channel(pid: str) -> str:
     return f"events:{pid}"
 
 
-def create(pid: str, page_count: int, owner: str, title: str = "") -> None:
+def create(pid: str, page_count: int, owner: str, title: str = "", source_lang: str = "") -> None:
     r.hset(_k(pid), mapping={"page_count": page_count, "phase": "uploading", "stage": "queued",
                              "progress": 0, "status": "running", "created": time.time(),
-                             "owner": owner, "title": title[:120]})
+                             "owner": owner, "title": title[:120], "source_lang": source_lang or settings.source_lang})
     r.expire(_k(pid), settings.project_ttl)
 
 

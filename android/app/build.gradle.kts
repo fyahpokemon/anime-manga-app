@@ -21,19 +21,17 @@ android {
         applicationId = "com.example.mangatoanime"
         minSdk = 26           // NotificationChannel e iconos adaptativos sin comprobaciones de versión
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.4.0"
+        versionCode = 3
+        versionName = "0.6.0"
     }
 
     buildTypes {
         debug {
-            // Emulador -> backend local (docker compose). En dispositivo físico usa la IP de tu PC.
+            // Dirección inicial (emulador -> tu PC). Se cambia desde la app: Cuenta -> Servidor.
             buildConfigField("String", "API_BASE_URL", "\"http://10.0.2.2:8000/\"")
-            buildConfigField("String", "WS_BASE_URL", "\"ws://10.0.2.2:8000\"")
         }
         release {
             buildConfigField("String", "API_BASE_URL", "\"https://api.tu-dominio.com/\"")
-            buildConfigField("String", "WS_BASE_URL", "\"wss://api.tu-dominio.com\"")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
