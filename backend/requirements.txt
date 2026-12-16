@@ -1,0 +1,14 @@
+fastapi>=0.115
+uvicorn[standard]>=0.30
+pydantic-settings>=2.4
+celery[redis]>=5.4
+redis>=5.0.1
+aiofiles>=24.1
+boto3>=1.35
+numpy
+opencv-python-headless
+soundfile
+Pillow
+requests
+anthropic
+firebase-admin

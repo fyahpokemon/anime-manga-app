@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.env
+backend/data/
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+android/app/google-services.json

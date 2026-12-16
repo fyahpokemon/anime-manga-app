@@ -1,0 +1,8 @@
+# Solo para el worker GPU (instalar torch según tu CUDA)
+torch
+manga-ocr
+easyocr
+TTS                      # XTTS v2 (licencia CPML, no comercial)
+simple-lama-inpainting
+transformers             # Depth Anything V2 (premium)
+rembg[gpu]               # recorte de personajes (isnet-anime)

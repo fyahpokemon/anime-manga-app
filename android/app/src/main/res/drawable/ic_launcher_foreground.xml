@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Página de manga que se convierte en botón de play -->
+    <path android:fillColor="#FFFFFFFF" android:pathData="M34,30h26l14,14v34a2,2 0,0 1,-2 2H34a2,2 0,0 1,-2 -2V32a2,2 0,0 1,2 -2z" />
+    <path android:fillColor="#FFFF4D8D" android:pathData="M47,46v24l19,-12z" />
+</vector>
