@@ -1,4 +1,4 @@
-# Arranca el servidor de Manga -> Anime en este ordenador (Windows) y muestra la dirección para la app.
+﻿# Arranca el servidor de Manga -> Anime en este ordenador (Windows) y muestra la dirección para la app.
 $ErrorActionPreference = "Stop"
 Set-Location (Join-Path $PSScriptRoot "backend")
 

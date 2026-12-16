@@ -82,8 +82,11 @@ def main():
     st, _ = call("PUT", url, raw=page_image(), ctype="image/jpeg")
     assert st == 200, st
 
-    script = wait("el guion", lambda: (lambda r: r if r[1].get("status") in ("awaiting_review", "failed") else None)(
-        call("GET", f"/v1/projects/{pid}/script", token=tok))[1], 600)
+    def script_ready():
+        _, r = call("GET", f"/v1/projects/{pid}/script", token=tok)
+        return r if isinstance(r, dict) and r.get("status") in ("awaiting_review", "failed") else None
+
+    script = wait("el guion", script_ready, 600)
     assert script["status"] == "awaiting_review", script
     texts = [d["text"] for d in script["dialogues"]]
     print("OCR:", texts)
