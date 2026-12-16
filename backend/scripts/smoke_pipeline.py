@@ -2,15 +2,17 @@
 
     python scripts/smoke_pipeline.py /tmp/smoke
 
-Valida segmentación + orden RTL, detección de globos, inpainting, TTS silencioso, SFX, Ken Burns,
-parallax (con profundidad sintética) y el concat final. Semilla de los tests de integración.
+Valida segmentación + orden RTL, detección de globos, inpainting, TTS silencioso por idioma, SFX, música con
+ducking, Ken Burns, parallax (con profundidad sintética) y el MP4 final con una pista de audio y una de
+subtítulos por idioma. Semilla de los tests de integración.
 """
 import json, subprocess, sys
 from pathlib import Path
 import cv2, numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from app.pipeline import animate, assemble, bubbles, inpaint, segment, sfx, tts
+from app.pipeline import animate, assemble, bubbles, inpaint, music, segment, sfx, subtitles, tts
+from app.pipeline.tts import SR
 from app.pipeline.premium import depth as D
 
 W = Path(sys.argv[1]); W.mkdir(exist_ok=True)
@@ -41,36 +43,66 @@ assert len(bbs) >= 3, "detección de globos"
 clean = inpaint.clean_page(page, [list(b) for b in bbs])
 cv2.imwrite(str(W / "page.png"), page); cv2.imwrite(str(W / "clean.png"), clean)
 
-# Profundidad sintética para el modo premium (sin modelos en el sandbox)
+# Profundidad sintética para el modo premium (sin modelos en CI)
 D.estimate = lambda b: cv2.GaussianBlur((255 - cv2.cvtColor(b, cv2.COLOR_BGR2GRAY)).astype(np.float32) / 255, (0, 0), 5)
 D.subject_mask = lambda b: None
 
-# SFX de prueba para validar amix
-sfx_dir = Path(W / "sfx"); sfx_dir.mkdir(exist_ok=True)
-subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "sine=f=880:d=0.4", "-ar", "24000",
-                str(sfx_dir / "impact.wav")], check=True)
+sfx_dir = W / "sfx"; sfx_dir.mkdir(exist_ok=True)
+subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "sine=f=880:d=0.4", "-ar", "44100",
+                str(sfx_dir / "impact.wav")], check=True)       # 44,1 kHz a propósito: se convierte solo
 sfx.settings.sfx_dir = str(sfx_dir)
 
-segs = []
+# Tres idiomas con textos de distinta longitud: la viñeta dura lo que el más largo
+LINES = {"es": "¡¡Hola!! Esto es una prueba", "en": "Hi!! This is a test",
+         "ja": "こんにちは！！これはテストです、とても長い台詞になります"}
+LANGS = list(LINES)
+voice_parts = {l: [] for l in LANGS}; cues = {l: [] for l in LANGS}
+sfx_parts, clips, moods, durs, t0 = [], [], [], [], 0.0
 for k, (x, y, w, h) in enumerate(boxes):
     crop = clean[y:y+h, x:x+w]
-    dlg = [{"id": f"d{k}", "text": "¡¡Hola!! Esto es una prueba", "emotion": "angry" if k == 0 else "neutral"}]
-    wavs = [tts.synthesize(d["text"], {"gender": "female", "tone": "calm", "pitch": 0.8 if k == 1 else 0.5}, "es",
-                           W / f"{d['id']}.wav") for d in dlg]
-    voice, dur = assemble.build_panel_audio(wavs, W / f"p{k}_v.wav")
+    dlg = [{"id": f"d{k}", "text": LINES["es"], "emotion": ["angry", "neutral", "sad"][k]}]
+    per = {}
+    for l in LANGS:
+        wav = tts.synthesize(LINES[l], {"gender": "female", "tone": "calm", "pitch": 0.8 if k == 1 else 0.5}, l, W / f"d{k}_{l}.wav")
+        per[l] = assemble.panel_audio([(assemble.load_mono(wav), LINES[l])])
+    dur = assemble.panel_duration(list(per.values()))
+    for l, pa in per.items():
+        voice_parts[l].append(assemble.fit(pa.samples, dur)); cues[l] += assemble.cues_for(t0, pa)
+    tr = np.zeros(int(round(dur * SR)), np.float32)
     s = sfx.pick(dlg)
-    audio = assemble.mix_sfx(voice, s, W / f"p{k}_a.wav") if s else voice
-    clip = animate.make_clip(crop, dur, W / f"p{k}.mp4", idx=k, premium=(k != 1), emotion=dlg[0]["emotion"])
-    segs.append(assemble.mux(clip, audio, W / f"p{k}_seg.mp4"))
-    print(f"viñeta {k}: dur={dur:.2f}s premium={k != 1} sfx={bool(s)}")
+    if s:
+        assemble.add_sfx(tr, assemble.load_sfx(s, W))
+    sfx_parts.append(tr)
+    clips.append(animate.make_clip(crop, dur, W / f"p{k}.mp4", idx=k, premium=(k != 1), emotion=dlg[0]["emotion"]))
+    moods.append(music.panel_mood(dlg)); durs.append(dur); t0 += dur
+    print(f"viñeta {k}: dur={dur:.2f}s premium={k != 1} sfx={bool(s)} ánimo={moods[-1]}")
 
-final = assemble.concat(segs, W / "episode.mp4")
+scn = music.scenes(moods, durs)
+print("escenas musicales:", [(m, round(d, 1)) for m, d in scn])
+bed = music.build_bed(scn, SR, W)
+sfx_track = np.concatenate(sfx_parts)
+audio, subs = {}, {}
+for l in LANGS:
+    voice = np.concatenate(voice_parts[l])
+    mix = voice + sfx_track + assemble.fit(music.duck(voice, assemble.fit(bed, len(voice) / SR), SR), len(voice) / SR)
+    audio[l] = assemble.write_track(mix, W / f"audio_{l}.wav")
+    subs[l] = subtitles.write_srt(cues[l], W / f"subs_{l}.srt")
+video = assemble.concat_video(clips, W / "video.mp4")
+final = assemble.mux_episode(video, audio, subs, W / "episode.mp4")
+
 probe = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_streams", "-show_format", "-of", "json", str(final)],
                                   capture_output=True, text=True, check=True).stdout)
+kinds = {}
 for st in probe["streams"]:
-    print(st["codec_type"], st["codec_name"], st.get("width"), st.get("height"), st.get("r_frame_rate"),
-          st.get("sample_rate"), round(float(st.get("duration", 0)), 2))
-print("duración total:", round(float(probe["format"]["duration"]), 2), "s")
-expected = sum(float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(s)],
-                                    capture_output=True, text=True).stdout) for s in segs)
-print("suma de segmentos:", round(expected, 2), "s")
+    lang = st.get("tags", {}).get("language")
+    kinds.setdefault(st["codec_type"], []).append(lang)
+    print(st["codec_type"], st["codec_name"], lang, st.get("tags", {}).get("title"),
+          round(float(st.get("duration", 0) or 0), 2), "default" if st.get("disposition", {}).get("default") else "")
+total = float(probe["format"]["duration"])
+print("duración total:", round(total, 2), "s | suma de viñetas:", round(sum(durs), 2), "s")
+assert kinds["video"] == ["und"] or len(kinds["video"]) == 1
+assert kinds["audio"] == ["spa", "eng", "jpn"], kinds
+assert kinds["subtitle"] == ["spa", "eng", "jpn"], kinds
+assert abs(total - sum(durs)) < 0.3
+print((W / "subs_ja.srt").read_text(encoding="utf-8").split("\n\n")[0])
+print("OK")

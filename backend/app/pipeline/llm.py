@@ -51,17 +51,21 @@ def assign_speakers(dialogues: list[dict]) -> list[dict]:
         return fallback
 
 
-def translate_lines(dialogues: list[dict], target: str) -> None:
-    """Rellena d['tts_text'] con la traducción al idioma de doblaje (conserva el original si falla)."""
-    if not settings.anthropic_api_key:
-        return
+def translate(dialogues: list[dict], target: str) -> dict[str, str]:
+    """{id: texto traducido} al idioma `target`. Sin clave de API o si falla, devuelve el texto original."""
+    original = {d["id"]: d["text"] for d in dialogues}
+    lines = [{"id": d["id"], "text": d["text"]} for d in dialogues if d["text"].strip()]
+    if not settings.anthropic_api_key or not lines:
+        return original
+    out = dict(original)
     try:
-        lines = [{"id": d["id"], "text": d["text"]} for d in dialogues]
-        res = ask_json(f"Traduce estos diálogos de manga al idioma '{target}' con tono natural de doblaje, "
-                       'frases cortas. Responde SOLO JSON: {"lines":[{"id":"d0","text":"..."}]}\n\n'
-                       + json.dumps(lines, ensure_ascii=False), max_tokens=8000)
-        tr = {l["id"]: l["text"] for l in res["lines"]}
-        for d in dialogues:
-            d["tts_text"] = tr.get(d["id"], d["text"])
+        for i in range(0, len(lines), 150):                 # lotes: capítulos largos no caben en una respuesta
+            res = ask_json(
+                f"Traduce estos diálogos de manga al idioma con código ISO '{target}' como guion de doblaje: "
+                "natural, oral, frases cortas, conserva nombres propios y onomatopeyas adaptadas. "
+                'Responde SOLO JSON: {"lines":[{"id":"d0","text":"..."}]}\n\n'
+                + json.dumps(lines[i:i + 150], ensure_ascii=False), max_tokens=8000)
+            out.update({l["id"]: l["text"] for l in res["lines"] if l.get("id") in original})
     except Exception:  # noqa: BLE001
         pass
+    return out

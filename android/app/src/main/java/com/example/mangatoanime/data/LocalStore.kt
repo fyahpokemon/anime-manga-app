@@ -14,6 +14,16 @@ class LocalStore @Inject constructor(@ApplicationContext ctx: Context) {
         get() = p.getString("fcm", null)
         set(v) = p.edit().putString("fcm", v).apply()
 
+    /** Idioma de audio preferido en el reproductor (ISO 639-1); null = el principal del episodio. */
+    var audioLanguage: String?
+        get() = p.getString("audio_lang", null)
+        set(v) = p.edit().putString("audio_lang", v).apply()
+
+    /** Idioma de subtítulos preferido; null = subtítulos desactivados. */
+    var subtitleLanguage: String?
+        get() = p.getString("sub_lang", null)
+        set(v) = p.edit().putString("sub_lang", v).apply()
+
     var activeUploadId: String?
         get() = p.getString("upload", null)
         set(v) = p.edit().putString("upload", v).apply()

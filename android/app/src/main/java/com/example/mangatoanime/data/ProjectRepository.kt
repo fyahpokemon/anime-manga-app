@@ -44,9 +44,16 @@ class ProjectRepository @Inject constructor(
     suspend fun script(id: String) = api.script(id)
     suspend fun retry(id: String) = api.retry(id)
 
-    suspend fun saveAndStart(id: String, characters: List<Character>, dialogues: List<Dialogue>, level: String) {
+    suspend fun saveAndStart(
+        id: String,
+        characters: List<Character>,
+        dialogues: List<Dialogue>,
+        level: String,
+        languages: List<String>,
+        music: Boolean,
+    ) {
         api.saveScript(id, ScriptResponse(Phase.REVIEW, characters, dialogues))
-        api.start(id, StartRequest(animationLevel = level, voices = characters.associate { it.id to it.voice }))
+        api.start(id, StartRequest(languages, music, level, characters.associate { it.id to it.voice }))
     }
 
     suspend fun resultUrl(id: String) = api.result(id).url

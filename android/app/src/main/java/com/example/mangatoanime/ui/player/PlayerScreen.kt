@@ -21,7 +21,10 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.TrackSelectionParameters
+import androidx.media3.common.Tracks
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -34,6 +37,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import com.example.mangatoanime.data.LocalStore
 import com.example.mangatoanime.data.ProjectRepository
 import com.example.mangatoanime.data.userMessage
 import com.example.mangatoanime.download.EpisodeDownloads
@@ -43,6 +47,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.util.Locale
 import javax.inject.Inject
 
 sealed interface PlayerSource {
@@ -56,7 +61,15 @@ class PlayerViewModel @Inject constructor(
     savedState: SavedStateHandle,
     private val downloads: EpisodeDownloads,
     private val repo: ProjectRepository,
+    private val prefs: LocalStore,
 ) : ViewModel() {
+    var audioLanguage: String?
+        get() = prefs.audioLanguage
+        set(v) { prefs.audioLanguage = v }
+    var subtitleLanguage: String?
+        get() = prefs.subtitleLanguage
+        set(v) { prefs.subtitleLanguage = v }
+
     private val projectId: String = checkNotNull(savedState["projectId"])
     val dataSourceFactory = downloads.playbackDataSourceFactory()
     private val _source = MutableStateFlow<PlayerSource>(PlayerSource.Loading)
@@ -101,18 +114,34 @@ fun PlayerScreen(onBack: () -> Unit, vm: PlayerViewModel = hiltViewModel()) {
                 Button(vm::load) { Text("Reintentar") }
             }
         }
-        is PlayerSource.Ready -> VideoPlayer(s.item, vm.dataSourceFactory, s.offline, onBack)
+        is PlayerSource.Ready -> VideoPlayer(s.item, vm.dataSourceFactory, s.offline, vm, onBack)
     }
 }
 
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
-private fun VideoPlayer(item: MediaItem, dataSourceFactory: DataSource.Factory, offline: Boolean, onBack: () -> Unit) {
+private fun VideoPlayer(
+    item: MediaItem,
+    dataSourceFactory: DataSource.Factory,
+    offline: Boolean,
+    vm: PlayerViewModel,
+    onBack: () -> Unit,
+) {
     val ctx = LocalContext.current
     val player = remember(item) {
         ExoPlayer.Builder(ctx).setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory)).build().apply {
+            // El MP4 trae una pista de audio y otra de subtítulos por idioma: se eligen por preferencia
+            trackSelectionParameters = trackSelectionParameters.withLanguages(vm.audioLanguage, vm.subtitleLanguage)
             setMediaItem(item); prepare(); playWhenReady = true   // HLS o MP4 se detectan solos
         }
+    }
+    var tracks by remember { mutableStateOf(Tracks.EMPTY) }
+    var audioLang by remember { mutableStateOf(vm.audioLanguage) }
+    var subLang by remember { mutableStateOf(vm.subtitleLanguage) }
+    fun applyLanguages() {
+        player.trackSelectionParameters = player.trackSelectionParameters.withLanguages(audioLang, subLang)
+        vm.audioLanguage = audioLang
+        vm.subtitleLanguage = subLang
     }
 
     val owner = LocalLifecycleOwner.current
@@ -133,6 +162,7 @@ private fun VideoPlayer(item: MediaItem, dataSourceFactory: DataSource.Factory, 
     DisposableEffect(player) {
         val l = object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
+            override fun onTracksChanged(t: Tracks) { tracks = t }
             override fun onPlaybackStateChanged(state: Int) {
                 buffering = state == Player.STATE_BUFFERING
                 if (state == Player.STATE_READY) duration = player.duration.coerceAtLeast(0)
@@ -187,6 +217,28 @@ private fun VideoPlayer(item: MediaItem, dataSourceFactory: DataSource.Factory, 
                     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                         Text("${fmt(position)} / ${fmt(duration)}", color = Color.White, style = MaterialTheme.typography.labelMedium)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            val audioOptions = tracks.languages(C.TRACK_TYPE_AUDIO)
+                            val subOptions = tracks.languages(C.TRACK_TYPE_TEXT)
+                            val currentAudio = tracks.selectedLanguage(C.TRACK_TYPE_AUDIO)
+                            if (audioOptions.size > 1) {
+                                LanguageMenu(
+                                    icon = Icons.Default.RecordVoiceOver,
+                                    label = currentAudio?.let(::languageName) ?: "Audio",
+                                    options = audioOptions.map { it to languageName(it) },
+                                    selected = currentAudio,
+                                    onSelect = { audioLang = it; applyLanguages() },
+                                )
+                            }
+                            if (subOptions.isNotEmpty()) {
+                                LanguageMenu(
+                                    icon = Icons.Default.ClosedCaption,
+                                    label = subLang?.let(::languageName) ?: "No",
+                                    options = listOf<Pair<String?, String>>(null to "Desactivados") +
+                                        subOptions.map { it to languageName(it) },
+                                    selected = subLang,
+                                    onSelect = { subLang = it; applyLanguages() },
+                                )
+                            }
                             AssistChip({ player.seekTo((player.currentPosition + 85_000).coerceAtMost(duration)) },
                                 { Text("Saltar 85 s", color = Color.White) })
                             AssistChip({
@@ -202,3 +254,56 @@ private fun VideoPlayer(item: MediaItem, dataSourceFactory: DataSource.Factory, 
 }
 
 private fun fmt(ms: Long): String { val s = ms / 1000; return "%d:%02d".format(s / 60, s % 60) }
+
+
+/** Preferencias de idioma: audio por idioma (null = el predeterminado del archivo), subtítulos o ninguno. */
+private fun TrackSelectionParameters.withLanguages(audio: String?, subtitles: String?): TrackSelectionParameters =
+    buildUpon()
+        .setPreferredAudioLanguage(audio)
+        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, subtitles == null)
+        .setPreferredTextLanguage(subtitles)
+        .setSelectUndeterminedTextLanguage(false)
+        .build()
+
+/** Idiomas (ISO 639-1, normalizados por Media3) de las pistas de un tipo, en el orden del archivo. */
+private fun Tracks.languages(type: Int): List<String> =
+    groups.filter { it.type == type }
+        .mapNotNull { g -> (0 until g.length).firstNotNullOfOrNull { g.getTrackFormat(it).language } }
+        .distinct()
+
+private fun Tracks.selectedLanguage(type: Int): String? =
+    groups.firstOrNull { it.type == type && it.isSelected }
+        ?.let { g -> (0 until g.length).firstNotNullOfOrNull { g.getTrackFormat(it).language } }
+
+/** "spa"/"es" -> "Español" (en el idioma del propio idioma, como en los menús de las plataformas de streaming). */
+private fun languageName(code: String): String {
+    val l = Locale.forLanguageTag(code)
+    return l.getDisplayLanguage(l).replaceFirstChar { it.titlecase(l) }.ifBlank { code }
+}
+
+@Composable
+private fun <T> LanguageMenu(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    options: List<Pair<T, String>>,
+    selected: T?,
+    onSelect: (T) -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        AssistChip(
+            onClick = { open = true },
+            label = { Text(label, color = Color.White) },
+            leadingIcon = { Icon(icon, null, tint = Color.White) },
+        )
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            options.forEach { (value, name) ->
+                DropdownMenuItem(
+                    text = { Text(name) },
+                    onClick = { onSelect(value); open = false },
+                    trailingIcon = { if (value == selected) Icon(Icons.Default.Check, null) },
+                )
+            }
+        }
+    }
+}

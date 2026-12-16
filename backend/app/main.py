@@ -15,6 +15,7 @@ from .schemas import (CreateProjectRequest, CreateProjectResponse, Credentials, 
                       ProjectSummary, RefreshRequest, ResultResponse, ScriptResponse, StartRequest, TokenResponse,
                       UserOut)
 from .storage import page_key, result_key, script_key, storage, thumb_key
+from .pipeline import languages
 from .tasks import analyze_project, render_project
 
 app = FastAPI(title="Manga → Anime API")
@@ -205,7 +206,8 @@ def start(pid: str, req: StartRequest, user: dict = Depends(current_user)):
             c["voice"] = req.voices[c["id"]].model_dump()
     storage.put_json(script_key(pid), script)
     state.update(pid, phase="rendering", render_started=time.time(), status="running",
-                 options=json.dumps({"language": req.language, "animation_level": req.animation_level}))
+                 options=json.dumps({"languages": languages.normalize(req.languages or [req.language]),
+                                     "music": req.music, "animation_level": req.animation_level}))
     state.publish(pid, "queued", 0)
     if state.claim_once(pid, "render"):
         render_project.delay(pid)
@@ -237,7 +239,15 @@ def result(pid: str, user: dict = Depends(current_user)):
     s = _require(pid, user)
     if s["phase"] != "completed":
         raise HTTPException(409, "Aún no está listo")
-    return ResultResponse(url=storage.presign_get(result_key(pid)))
+    split = lambda v: [x for x in (v or "").split(",") if x]  # noqa: E731
+    return ResultResponse(url=storage.presign_get(result_key(pid)),
+                          languages=split(s.get("languages")), subtitle_languages=split(s.get("subtitle_languages")))
+
+
+@app.get("/v1/languages")
+def list_languages():
+    """Idiomas de doblaje disponibles (código ISO 639-1 y nombre nativo)."""
+    return [{"code": c, "name": languages.name(c)} for c in languages.LANGUAGES]
 
 
 @app.delete("/v1/projects/{pid}")

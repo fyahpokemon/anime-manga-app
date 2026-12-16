@@ -69,7 +69,9 @@ class CreateProjectResponse(BaseModel):
 
 
 class StartRequest(BaseModel):
-    language: str = "es"
+    language: str = "es"                # compatibilidad: un solo idioma
+    languages: list[str] = []           # idiomas de doblaje y subtítulos; el primero es el predeterminado
+    music: bool = True                  # banda sonora de fondo
     animation_level: str = "basic"      # basic | premium
     voices: dict[str, VoiceProfile] = {}
 
@@ -86,6 +88,8 @@ class ProgressEvent(BaseModel):
 
 class ResultResponse(BaseModel):
     url: str
+    languages: list[str] = []           # pistas de audio del MP4, en orden
+    subtitle_languages: list[str] = []  # pistas de subtítulos del MP4
 
 
 class DeviceRequest(BaseModel):

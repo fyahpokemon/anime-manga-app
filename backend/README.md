@@ -43,3 +43,12 @@ Define FIREBASE_CREDENTIALS. Mensajes de solo datos: script_ready | episode_read
 - **Obligatorio en producción:** `JWT_SECRET` (igual en todas las réplicas).
 
 Tests: `python -m pytest tests` (no necesitan Redis ni FastAPI: usan un Redis en memoria).
+
+## Cambios v5: doblaje multiidioma, subtítulos y banda sonora
+- `POST /start` acepta `languages` (hasta 5, el primero es el principal) y `music`. `GET /v1/languages` lista los idiomas.
+- El vídeo se anima una sola vez; el MP4 final lleva una pista de audio y una de subtítulos (`mov_text`) por idioma,
+  etiquetadas con su idioma. Los subtítulos también se guardan como WebVTT (`result/subs_<idioma>.vtt`).
+- Cada viñeta dura lo que el idioma más largo, así todas las pistas quedan sincronizadas con la imagen.
+- Banda sonora por escenas según el ánimo de los diálogos, con ducking bajo las voces. Usa `assets/music/` si hay
+  pistas propias (`calm*`, `happy*`, `sad*`, `tense*`); si no, genera un acompañamiento sintético.
+- Traducción con Claude por lotes; sin `ANTHROPIC_API_KEY`, todos los idiomas usan el texto original.

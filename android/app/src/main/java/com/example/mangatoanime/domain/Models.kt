@@ -69,10 +69,24 @@ data class ScriptResponse(
 
 @Serializable
 data class StartRequest(
-    val language: String = "es",
+    val languages: List<String>,                                        // doblaje + subtítulos; el 1.º es el principal
+    val music: Boolean = true,                                          // banda sonora de fondo
     @SerialName("animation_level") val animationLevel: String = "basic", // basic | premium
     val voices: Map<String, VoiceProfile>,
 )
+
+/** Idiomas de doblaje que ofrece el servidor (ver backend/app/pipeline/languages.py). */
+object DubLanguages {
+    val ALL = listOf(
+        "es" to "Español", "en" to "English", "ja" to "日本語", "fr" to "Français", "de" to "Deutsch",
+        "it" to "Italiano", "pt" to "Português", "ko" to "한국어", "zh" to "中文",
+    )
+    const val MAX = 5
+
+    /** Por defecto: el idioma del móvil (si está disponible) + inglés + japonés. */
+    fun defaults(deviceLanguage: String): List<String> =
+        (listOf(deviceLanguage) + listOf("es", "en", "ja")).filter { c -> ALL.any { it.first == c } }.distinct().take(3)
+}
 
 object Phase {
     const val UPLOADING = "uploading"

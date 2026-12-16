@@ -23,6 +23,7 @@ import com.example.mangatoanime.data.LibraryRepository
 import com.example.mangatoanime.data.ProjectRepository
 import com.example.mangatoanime.domain.Character
 import com.example.mangatoanime.domain.Dialogue
+import com.example.mangatoanime.domain.DubLanguages
 import com.example.mangatoanime.domain.Phase
 import com.example.mangatoanime.domain.VoiceProfile
 import com.example.mangatoanime.work.WorkScheduler
@@ -31,6 +32,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import java.util.Locale
 import javax.inject.Inject
 
 data class VoicesState(
@@ -39,6 +41,8 @@ data class VoicesState(
     val characters: List<Character> = emptyList(),
     val dialogues: List<Dialogue> = emptyList(),
     val animationLevel: String = "basic",
+    val languages: List<String> = DubLanguages.defaults(Locale.getDefault().language),
+    val music: Boolean = true,
     val submitting: Boolean = false,
     val error: String? = null,
 )
@@ -114,12 +118,27 @@ class VoicesViewModel @Inject constructor(
         s.copy(dialogues = s.dialogues.map { if (it.id == id) it.copy(speaker = characterId) else it })
     }
     fun setLevel(level: String) = _state.update { it.copy(animationLevel = level) }
+    fun setMusic(on: Boolean) = _state.update { it.copy(music = on) }
+
+    /** Activa/desactiva un idioma. El orden de selección importa: el primero es el idioma principal. */
+    fun toggleLanguage(code: String) = _state.update { s ->
+        val l = s.languages
+        when {
+            code in l -> if (l.size > 1) s.copy(languages = l - code) else s        // al menos uno
+            l.size >= DubLanguages.MAX -> s
+            else -> s.copy(languages = l + code)
+        }
+    }
+
+    fun makePrimary(code: String) = _state.update { s ->
+        if (code in s.languages) s.copy(languages = listOf(code) + (s.languages - code)) else s
+    }
 
     fun start(onStarted: () -> Unit) = viewModelScope.launch {
         val s = _state.value
         _state.update { it.copy(submitting = true, error = null) }
         // Líneas vaciadas a propósito = el usuario quiere que no se doblen: se envían como texto vacío
-        runCatching { repo.saveAndStart(projectId, s.characters, s.dialogues, s.animationLevel) }
+        runCatching { repo.saveAndStart(projectId, s.characters, s.dialogues, s.animationLevel, s.languages, s.music) }
             .onSuccess {
                 library.setPhase(projectId, Phase.RENDERING)
                 scheduler.watchRender(projectId)
@@ -185,6 +204,7 @@ fun VoicesScreen(onStarted: (String) -> Unit, onBack: () -> Unit, vm: VoicesView
 @Composable
 private fun CharactersTab(s: VoicesState, vm: VoicesViewModel, modifier: Modifier) {
     LazyColumn(modifier, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item { EpisodeOptions(s, vm) }
         item {
             Text("Nivel de animación", style = MaterialTheme.typography.titleSmall)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -217,6 +237,42 @@ private fun CharactersTab(s: VoicesState, vm: VoicesViewModel, modifier: Modifie
                     Slider(c.voice.pitch, { p -> vm.updateVoice(c.id) { v -> v.copy(pitch = p) } })
                 }
             }
+        }
+    }
+}
+
+/** Idiomas de doblaje (cada uno trae también sus subtítulos) y banda sonora. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun EpisodeOptions(s: VoicesState, vm: VoicesViewModel) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Idiomas de doblaje", style = MaterialTheme.typography.titleSmall)
+        Text(
+            "Cada idioma incluye su pista de voz y sus subtítulos; podrás cambiar ambos al ver el episodio. " +
+                "Hasta ${DubLanguages.MAX}.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            DubLanguages.ALL.forEach { (code, label) ->
+                FilterChip(selected = code in s.languages, onClick = { vm.toggleLanguage(code) }, label = { Text(label) })
+            }
+        }
+        if (s.languages.size > 1) {
+            Text("Idioma principal (el que suena al empezar)", style = MaterialTheme.typography.labelMedium)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                s.languages.forEach { code ->
+                    val label = DubLanguages.ALL.first { it.first == code }.second
+                    FilterChip(selected = s.languages.first() == code, onClick = { vm.makePrimary(code) }, label = { Text(label) })
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Banda sonora", style = MaterialTheme.typography.titleSmall)
+                Text("Música de fondo según el ambiente de cada escena; baja sola cuando hablan.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Switch(checked = s.music, onCheckedChange = vm::setMusic)
         }
     }
 }

@@ -45,6 +45,7 @@ class Settings(BaseSettings):
     video_h: int = 720
     fps: int = 24
     sfx_dir: str = "./assets/sfx"
+    music_dir: str = "./assets/music"               # pistas propias: calm*.mp3, happy*.mp3, sad*.mp3, tense*.mp3
     voices_dir: str = "./assets/voices"            # wavs de referencia: female_calm.wav, male.wav...
 
 
